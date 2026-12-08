@@ -10,7 +10,7 @@ const NAV = [
 export default function Shell() {
   const loc = useLocation()
   const navigate = useNavigate()
-  const { user, logout } = useAuth()
+  const { user, isShowcaseMode, logout } = useAuth()
 
   if (!user) {
     return <Navigate to="/login" replace />
@@ -59,14 +59,23 @@ export default function Shell() {
           {/* Authenticated User Pill + Sign Out */}
           <div className="ml-auto flex items-center gap-3">
             <div className="hidden sm:flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/[0.05] border border-white/15">
-              <span className="w-2 h-2 rounded-full bg-nu-leaf" />
+              <span
+                className={[
+                  'w-2 h-2 rounded-full',
+                  isShowcaseMode ? 'bg-nu-tour' : 'bg-nu-leaf',
+                ].join(' ')}
+              />
               <div className="text-xs leading-tight">
                 <span className="font-semibold text-nu-wisp">{user.full_name}</span>
                 <span className="text-nu-skylight ml-1.5">
                   ·{' '}
-                  {user.role === 'super_admin'
-                    ? 'Super Admin (10 Kiosks)'
-                    : `Owner (${user.assigned_displays.length} Kiosk${user.assigned_displays.length === 1 ? '' : 's'})`}
+                  {isShowcaseMode
+                    ? 'Full Preview (No Sign-In)'
+                    : user.role === 'super_admin'
+                      ? 'Super Admin (10 Kiosks)'
+                      : user.assigned_displays.length === 0
+                        ? 'Staff Contributor'
+                        : `Owner (${user.assigned_displays.length} Kiosk${user.assigned_displays.length === 1 ? '' : 's'})`}
                 </span>
               </div>
             </div>
@@ -76,7 +85,7 @@ export default function Shell() {
               onClick={handleSignOut}
               className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white/[0.06] hover:bg-white/15 text-nu-skylight hover:text-nu-wisp border border-white/15 transition-colors"
             >
-              Switch Account / Sign Out
+              {isShowcaseMode ? 'Exit Showcase / Sign In' : 'Switch Account / Sign Out'}
             </button>
           </div>
         </div>

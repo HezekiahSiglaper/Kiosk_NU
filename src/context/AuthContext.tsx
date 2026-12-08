@@ -12,27 +12,48 @@ import {
   createOrUpdateKioskOwner,
   fetchAllKioskOwners,
   getSavedSessionProfile,
+  resolveKioskOwnershipRequest,
   saveSessionProfile,
   signInWithEmailPassword,
   signOutUser,
+  signUpWithEmailPassword,
 } from '../services/auth'
-import type { KioskOwnerProfile, UserRole } from '../types/auth'
+import {
+  SHOWCASE_USER_ID,
+  SHOWCASE_USER_PROFILE,
+  type KioskOwnerProfile,
+  type UserRole,
+} from '../types/auth'
 import type { KioskContentItem } from '../types/content'
 
 type AuthContextValue = {
   user: KioskOwnerProfile | null
   owners: KioskOwnerProfile[]
   loading: boolean
+  isShowcaseMode: boolean
   login: (
     email: string,
     password: string,
   ) => Promise<{ ok: boolean; error: string | null }>
+  signup: (input: {
+    full_name: string
+    email: string
+    department: string
+    password: string
+    requested_displays?: string[]
+  }) => Promise<{ ok: boolean; error: string | null }>
+  enterShowcaseMode: () => void
   logout: () => Promise<void>
   ownsDisplay: (displayId: string) => boolean
   canDirectlyPublishTo: (targetDisplays: string[]) => boolean
   canManageContentItem: (item: KioskContentItem) => boolean
   getDisplayOwner: (displayId: string) => KioskOwnerProfile | undefined
   reassignKiosk: (displayId: string, newOwnerId: string) => Promise<void>
+  resolveOwnershipRequest: (
+    ownerId: string,
+    actionType: 'approve' | 'decline',
+    displayId?: string,
+  ) => Promise<{ ok: boolean; error: string | null }>
   upsertOwner: (input: {
     email: string
     full_name: string
@@ -57,6 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setOwners(list)
     setUser((prev) => {
       if (!prev) return null
+      if (prev.id === SHOWCASE_USER_ID) return prev
       const refreshed = list.find(
         (o) => o.email.toLowerCase() === prev.email.toLowerCase(),
       )
@@ -87,6 +109,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setUser(signedIn)
     return { ok: true, error: null }
+  }, [])
+
+  const signup = useCallback(
+    async (input: {
+      full_name: string
+      email: string
+      department: string
+      password: string
+      requested_displays?: string[]
+    }) => {
+      const { user: created, error } = await signUpWithEmailPassword(input)
+      if (error || !created) {
+        return { ok: false, error: error || 'Sign up failed' }
+      }
+      setUser(created)
+      await refreshOwners()
+      return { ok: true, error: null }
+    },
+    [refreshOwners],
+  )
+
+  const isShowcaseMode = user?.id === SHOWCASE_USER_ID
+
+  const enterShowcaseMode = useCallback(() => {
+    saveSessionProfile(SHOWCASE_USER_PROFILE)
+    setUser(SHOWCASE_USER_PROFILE)
   }, [])
 
   const logout = useCallback(async () => {
@@ -161,6 +209,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   )
 
+  const resolveOwnershipRequest = useCallback(
+    async (
+      ownerId: string,
+      actionType: 'approve' | 'decline',
+      displayId?: string,
+    ): Promise<{ ok: boolean; error: string | null }> => {
+      const { owners: next, error } = await resolveKioskOwnershipRequest(
+        ownerId,
+        actionType,
+        displayId,
+      )
+      if (error || !next) {
+        return { ok: false, error: error || 'Failed to update request' }
+      }
+      setOwners(next)
+      setUser((prev) => {
+        if (!prev) return null
+        const updated = next.find((o) => o.id === prev.id)
+        if (updated) saveSessionProfile(updated)
+        return updated || prev
+      })
+      return { ok: true, error: null }
+    },
+    [],
+  )
+
   const upsertOwner = useCallback(
     async (input: {
       email: string
@@ -189,26 +263,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       owners,
       loading,
+      isShowcaseMode,
       login,
+      signup,
+      enterShowcaseMode,
       logout,
       ownsDisplay,
       canDirectlyPublishTo,
       canManageContentItem,
       getDisplayOwner,
       reassignKiosk,
+      resolveOwnershipRequest,
       upsertOwner,
     }),
     [
       user,
       owners,
       loading,
+      isShowcaseMode,
       login,
+      signup,
+      enterShowcaseMode,
       logout,
       ownsDisplay,
       canDirectlyPublishTo,
       canManageContentItem,
       getDisplayOwner,
       reassignKiosk,
+      resolveOwnershipRequest,
       upsertOwner,
     ],
   )

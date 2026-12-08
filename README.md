@@ -15,12 +15,14 @@ A web portal and operations center for **Northwest University** campus digital s
 
 ## Key Features
 
-### 1. Staff Login & Per-Kiosk Ownership (`/login`)
-- Email and password sign-in ([`src/pages/LoginPage.tsx`](src/pages/LoginPage.tsx)) backed by [`src/context/AuthContext.tsx`](src/context/AuthContext.tsx) and [`src/services/auth.ts`](src/services/auth.ts).
+### 1. Staff Login, Sign-Up & Per-Kiosk Ownership (`/login`)
+- **Email & Password Sign-In / Sign-Up** ([`src/pages/LoginPage.tsx`](src/pages/LoginPage.tsx)) backed by [`src/context/AuthContext.tsx`](src/context/AuthContext.tsx), [`src/services/auth.ts`](src/services/auth.ts), and server-side salted `scrypt` password hashing in Neon Postgres (`public.kiosk_owners.password_hash` via [`api/portal.js`](api/portal.js)).
+- **Self-Service `@northwestu.edu` Registration & Request Approval**: Staff members and campus leaders can register via the **Sign Up (`@northwestu.edu`)** tab on `/login` and optionally request ownership of any unassigned kiosk (with building, orientation, and location notes shown). Already-owned screens are locked to enforce **exclusive 1-owner-per-kiosk** access, and requested screens remain in pending approval until a **Super Admin** approves them inside **Manage Kiosk Owners**. Meanwhile, new sign-ups can immediately submit slides for kiosk owner approval.
 - **2-tier role model**:
   - `super_admin` — Full control across all 10 campus kiosks and access to reassign kiosk ownership.
   - `kiosk_owner` — Direct publishing rights to their assigned kiosks; slides targeting another department's kiosk automatically enter the `pending_review` approval queue.
-- **Kiosk Owners Directory & Assignment Modal** ([`src/components/KioskOwnersModal.tsx`](src/components/KioskOwnersModal.tsx)) for viewing owners; Super Admins can also **create new staff owner accounts** and reassign kiosk ownership across all 10 displays.
+- **Kiosk Owners Directory & Assignment Modal** ([`src/components/KioskOwnersModal.tsx`](src/components/KioskOwnersModal.tsx)) for viewing owners and **Staff Contributors** without assigned screens; Super Admins can also **approve or decline pending kiosk ownership requests**, **create new staff accounts**, and **assign or unassign** kiosk ownership across all 10 displays.
+- **Showcase Mode (Temporary No-Sign-In Demo Option)**: Includes a **Continue Without Signing In (Showcase Mode)** entry button on `/login` so presenters can open the full `/portal` and `/admin/displays` views without entering credentials, with an **Exit Showcase / Sign In** button in the header to return to `/login`.
 
 ### 2. Kiosk Content Portal (`/portal`)
 - **4 Layout-Protected Campus Templates** ([`src/pages/ContentPortalPage.tsx`](src/pages/ContentPortalPage.tsx)):
@@ -42,7 +44,7 @@ A web portal and operations center for **Northwest University** campus digital s
 
 ### 3. Campus Displays Operations Center (`/admin/displays`)
 - Real-time monitoring cards ([`src/pages/DisplaysPage.tsx`](src/pages/DisplaysPage.tsx), [`src/components/DisplayCard.tsx`](src/components/DisplayCard.tsx)) showing display status (`online`, `offline`, `checking`), physical screen snapshots ([`src/components/ScreenshotPanel.tsx`](src/components/ScreenshotPanel.tsx)), security status alerts ([`src/components/SecurityEventsPanel.tsx`](src/components/SecurityEventsPanel.tsx)), recent events, and command history.
-- Remote display command buttons (`reload`, `go_home`, `blackout`, `clear_blackout`, `emergency_message`, `clear_emergency`).
+- Remote display command buttons (`reload`, `go_home`, `blackout`, `clear_blackout`, `emergency_message`, `clear_emergency`, `power_off`, `power_on`).
 
 ---
 
@@ -69,23 +71,18 @@ This project connects to Neon over **HTTPS (`https://<host>/sql`, port `443`)** 
    ```
 3. In the **Neon SQL Editor**, run the two setup scripts in order:
    - `1-schema.sql` — creates all 5 tables (`displays`, `display_commands`, `display_events`, `kiosk_content`, `kiosk_owners`), indexes, and `touch_updated_at()` trigger.
-   - `2-sample-data.sql` — seeds all 10 Northwest University campus kiosks, sample commands, events, and the 6 staff accounts.
+   - `2-sample-data.sql` — seeds all 10 Northwest University campus kiosks (unassigned), sample commands, events, and the default Super Admin account.
 4. Start or restart the dev server (`npm run dev`). Vite loads `DATABASE_URL` in `vite.config.ts`, exposes `import.meta.env.VITE_NEON_CONFIGURED`, and mounts `/api/portal` and `/api/command` using `api/portal.js`.
 
 ---
 
-## Demo Staff Accounts
+## Default Super Admin Account
 
-Defined in `src/types/auth.ts` (`DEFAULT_KIOSK_OWNERS`) and seeded in `2-sample-data.sql` (also selectable directly on `/login` for testing):
+Defined in `src/types/auth.ts` (`DEFAULT_KIOSK_OWNERS`) and seeded in `2-sample-data.sql` (all 10 campus kiosks start unassigned so real `@northwestu.edu` staff can sign up and request exclusive kiosk ownership):
 
-| Name | Email | Role | Assigned Kiosks | Demo Password |
-|------|-------|------|-----------------|---------------|
-| Hannah Vance | `admin@northwestu.edu` | `super_admin` | All 10 Campus Kiosks | `EagleAdmin2026!` |
-| Pastor Marcus Sterling | `chapel@northwestu.edu` | `kiosk_owner` | `chapel-display` | `Chapel2026!` |
-| Sarah Jenkins | `studentlife@northwestu.edu` | `kiosk_owner` | `pecota`, `nu-display` | `Pecota2026!` |
-| Dr. Elena Rostova | `hsc@northwestu.edu` | `kiosk_owner` | `hsc1`, `hsc2`, `6710` | `Nursing2026!` |
-| Jordan Miller | `admissions@northwestu.edu` | `kiosk_owner` | `barton-downstairs`, `barton-left-arrow`, `barton-right-arrow` | `Barton2026!` |
-| Prof. David Chen | `business@northwestu.edu` | `kiosk_owner` | `feehall` | `FeeHall2026!` |
+| Name | Email | Role | Access | Default Password |
+|------|-------|------|--------|------------------|
+| Campus IT Admin | `admin@northwestu.edu` | `super_admin` | All 10 Campus Kiosks + Request Approvals | `EagleAdmin2026!` |
 
 ---
 
@@ -93,7 +90,7 @@ Defined in `src/types/auth.ts` (`DEFAULT_KIOSK_OWNERS`) and seeded in `2-sample-
 
 ```
 1-schema.sql                 — Neon Postgres schema (5 tables + indexes + trigger)
-2-sample-data.sql            — Neon seed data (all 10 NU campus kiosks, commands, events, owners)
+2-sample-data.sql            — Neon seed data (10 unassigned NU campus kiosks, commands, events, Super Admin)
 vite.config.ts               — Vite 5 config + /api/portal & /api/command dev middleware
 api/
   portal.js                  — Serverless & dev handler (`handlePortalAction` via Neon HTTPS SQL API)
@@ -104,14 +101,14 @@ src/
   context/
     AuthContext.tsx          — AuthProvider, session state, per-kiosk ownership checks
   pages/
-    LoginPage.tsx            — Staff login & demo account selector
+    LoginPage.tsx            — Staff sign-in, @northwestu.edu sign-up & showcase mode entry
     ContentPortalPage.tsx    — Kiosk Content Portal (templates, uploader, schedule, moderation)
     DisplaysPage.tsx         — Campus Screens operations dashboard
   components/
-    Shell.tsx                — Header nav, active user pill, sign-out
+    Shell.tsx                — Header nav, active user/showcase pill, sign-out / exit showcase
     KioskSlidePreview.tsx    — Protected 9:16 slide preview + scannable single-path SVG QR code (`qrcode`)
     KioskPlaylistModal.tsx   — Multi-kiosk live playlist rotation simulator (active slides only)
-    KioskOwnersModal.tsx     — Kiosk owners directory & ownership reassignment
+    KioskOwnersModal.tsx     — Kiosk owners directory, pending request approvals & ownership assignment
     DisplayCard.tsx          — Display card, health metadata, remote commands
     ScreenshotPanel.tsx      — Live display snapshot viewer
     PowerManagement.tsx      — Screen power controls
@@ -125,9 +122,9 @@ src/
     NuMark.tsx               — Northwest University crest/monogram
     icons.tsx                — Inline SVG icon set
   services/
-    neon.ts                  — `isNeonConfigured()` & `callPortalApi()` helper for `/api/portal`
+    neon.ts                  — `isNeonConfigured()`, `callPortalApi()` & `callPortalApiWithError()` for `/api/portal`
     content.ts               — Content CRUD, `validateAndUploadMedia()`, `getScheduleState()`
-    auth.ts                  — Owner roster CRUD, email/password sign-in, session storage
+    auth.ts                  — Owner roster CRUD, sign-in/sign-up, ownership requests & session storage
     displays.ts              — `fetchDisplays()`, `writeHeartbeat()`
     commands.ts              — `fetchRecentCommands()`, `sendCommand()`
     events.ts                — `fetchRecentEvents()`, `logEvent()`
@@ -142,7 +139,7 @@ src/
     useDisplayHeartbeatSimulator.ts — Local heartbeat simulator
     useSecurityEvents.ts     — Security events polling hook
   types/
-    auth.ts                  — `UserRole`, `KioskOwnerProfile`, `DEFAULT_KIOSK_OWNERS`
+    auth.ts                  — `UserRole`, `KioskOwnerProfile`, `DEFAULT_KIOSK_OWNERS`, `SHOWCASE_USER_PROFILE`
     content.ts               — `KioskContentItem`, `DEFAULT_CAMPUS_DISPLAYS`, `INITIAL_SEED_CONTENT`
     display.ts               — `Display`, `EMPTY_ROSTER`
     command.ts               — `DisplayCommand`, `CommandType`

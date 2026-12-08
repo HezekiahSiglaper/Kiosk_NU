@@ -134,6 +134,7 @@ const LOCKED_THEMES: { id: ContentTheme; name: string; swatch: string }[] = [
 export default function ContentPortalPage() {
   const {
     user,
+    owners,
     ownsDisplay,
     canDirectlyPublishTo,
     canManageContentItem,
@@ -509,6 +510,11 @@ export default function ContentPortalPage() {
     return campusDisplays.filter((d) => user.assigned_displays.includes(d.id))
   }, [user, campusDisplays])
 
+  const pendingOwnerRequestsCount = useMemo(
+    () => owners.reduce((sum, o) => sum + (o.requested_displays?.length ?? 0), 0),
+    [owners],
+  )
+
   return (
     <div className="space-y-10" ref={builderTopRef}>
       {/* Toast Notification */}
@@ -527,7 +533,11 @@ export default function ContentPortalPage() {
           <div className="space-y-1.5">
             <div className="flex items-center gap-2.5 flex-wrap">
               <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-nu-tour text-nu-midnight">
-                {user.role === 'super_admin' ? 'Super Admin' : 'Kiosk Owner'}
+                {user.role === 'super_admin'
+                  ? 'Super Admin'
+                  : user.assigned_displays.length === 0
+                    ? 'Staff Contributor'
+                    : 'Kiosk Owner'}
               </span>
               <span className="text-sm font-semibold text-nu-wisp">
                 {user.full_name}
@@ -539,6 +549,14 @@ export default function ContentPortalPage() {
               {user.role === 'super_admin' ? (
                 <span className="px-2.5 py-0.5 rounded-full bg-nu-leaf/20 text-nu-leaf border border-nu-leaf/40 text-[11px] font-semibold">
                   ★ All 10 Campus Kiosks
+                </span>
+              ) : myDisplayObjects.length === 0 ? (
+                <span className="px-2.5 py-0.5 rounded-full bg-nu-amber/15 text-nu-tour border border-nu-amber/40 text-[11px] font-semibold">
+                  {(user.requested_displays?.length ?? 0) > 0
+                    ? `Pending Super Admin Approval: ${(user.requested_displays || [])
+                        .map((id) => campusDisplays.find((d) => d.id === id)?.name || id)
+                        .join(', ')}`
+                    : 'None assigned yet · Submissions go to owner approval'}
                 </span>
               ) : (
                 myDisplayObjects.map((d) => (
@@ -560,7 +578,9 @@ export default function ContentPortalPage() {
               onClick={() => setOwnersModalOpen(true)}
             >
               {user.role === 'super_admin'
-                ? 'Manage Kiosk Owners (10)'
+                ? pendingOwnerRequestsCount > 0
+                  ? `Manage Kiosk Owners (10) · ${pendingOwnerRequestsCount} Request${pendingOwnerRequestsCount === 1 ? '' : 's'}`
+                  : 'Manage Kiosk Owners (10)'
                 : 'Kiosk Owners Directory'}
             </Button>
             <Button
@@ -1237,54 +1257,72 @@ export default function ContentPortalPage() {
             </div>
 
             {/* Post Button Bar */}
-            <div className="pt-2 flex flex-wrap items-center gap-3">
-              {canPublishSelectionDirectly ? (
-                <Button
-                  type="button"
-                  variant="primary"
-                  disabled={saving}
-                  icon={<IconCheck size={15} />}
-                  onClick={() => handlePostSlide('published')}
-                >
-                  {saving
-                    ? 'Saving...'
-                    : editingId
-                      ? 'Save Schedule & Publish'
-                      : 'Publish to My Kiosk(s)'}
-                </Button>
-              ) : (
-                <>
+            {(() => {
+              const hasAnyOwnedSelected = form.target_displays.includes('all')
+                ? Boolean(user?.assigned_displays.length)
+                : form.target_displays.some((id) => ownsDisplay(id))
+
+              return (
+                <div className="pt-2 flex flex-wrap items-center gap-3">
+                  {canPublishSelectionDirectly ? (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={saving}
+                      icon={<IconCheck size={15} />}
+                      onClick={() => handlePostSlide('published')}
+                    >
+                      {saving
+                        ? 'Saving...'
+                        : editingId
+                          ? 'Save Schedule & Publish'
+                          : 'Publish to My Kiosk(s)'}
+                    </Button>
+                  ) : hasAnyOwnedSelected ? (
+                    <>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        disabled={saving}
+                        icon={<IconCheck size={15} />}
+                        onClick={handleSplitPublishAndRequest}
+                      >
+                        Publish to My Kiosk(s) & Request Others
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={saving}
+                        onClick={() => handlePostSlide('pending_review')}
+                      >
+                        Request Owner Approval Only
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={saving}
+                      icon={<IconCheck size={15} />}
+                      onClick={() => handlePostSlide('pending_review')}
+                    >
+                      {saving ? 'Submitting...' : 'Submit for Kiosk Owner Approval'}
+                    </Button>
+                  )}
                   <Button
                     type="button"
-                    variant="primary"
-                    disabled={saving}
-                    icon={<IconCheck size={15} />}
-                    onClick={handleSplitPublishAndRequest}
+                    variant="ghost"
+                    onClick={() => {
+                      setEditingId(null)
+                      setForm(defaultFormForUser)
+                      setImageReport(null)
+                    }}
                   >
-                    Publish to My Kiosk(s) & Request Others
+                    Reset
                   </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={saving}
-                    onClick={() => handlePostSlide('pending_review')}
-                  >
-                    Request Owner Approval Only
-                  </Button>
-                </>
-              )}
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  setEditingId(null)
-                  setForm(defaultFormForUser)
-                  setImageReport(null)
-                }}
-              >
-                Reset
-              </Button>
-            </div>
+                </div>
+              )
+            })()}
           </div>
         </div>
 
