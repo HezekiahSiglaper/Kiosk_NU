@@ -6,6 +6,77 @@
  * with zero extra npm dependencies.
  */
 
+import crypto from 'node:crypto'
+
+const SEEDED_PASSWORDS = {
+  'admin@northwestu.edu': 'EagleAdmin2026!',
+}
+
+function hashPassword(plain) {
+  const salt = crypto.randomBytes(16).toString('hex')
+  const hash = crypto.scryptSync(plain, salt, 64).toString('hex')
+  return `scrypt$${salt}$${hash}`
+}
+
+function verifyPassword(plain, stored) {
+  if (!stored || !stored.startsWith('scrypt$')) return false
+  const parts = stored.split('$')
+  if (parts.length !== 3) return false
+  const [, salt, hexHash] = parts
+  if (!salt || !hexHash) return false
+  const expected = Buffer.from(hexHash, 'hex')
+  const derived = crypto.scryptSync(plain, salt, expected.length)
+  if (derived.length !== expected.length) return false
+  return crypto.timingSafeEqual(derived, expected)
+}
+
+function sanitizeOwner(row) {
+  if (!row) return null
+  const { password_hash: _ignored, ...clean } = row
+  return {
+    ...clean,
+    assigned_displays: Array.isArray(clean.assigned_displays)
+      ? clean.assigned_displays
+      : [],
+    requested_displays: Array.isArray(clean.requested_displays)
+      ? clean.requested_displays
+      : [],
+  }
+}
+
+function normalizeDisplayIds(list) {
+  if (!Array.isArray(list)) return []
+  return Array.from(
+    new Set(list.map((id) => String(id || '').trim()).filter(Boolean)),
+  )
+}
+
+async function findConflictingOwner(dbUrl, displayIds, excludeEmail = '') {
+  if (!displayIds || displayIds.length === 0) return null
+  const others = await neonQuery(
+    dbUrl,
+    `SELECT email, full_name, assigned_displays
+     FROM public.kiosk_owners
+     WHERE role <> 'super_admin' AND lower(email) <> $1`,
+    [excludeEmail.trim().toLowerCase()],
+  )
+  for (const other of others) {
+    const owned = Array.isArray(other.assigned_displays)
+      ? other.assigned_displays
+      : []
+    for (const id of displayIds) {
+      if (owned.includes(id)) {
+        return {
+          displayId: id,
+          ownerName: other.full_name,
+          ownerEmail: other.email,
+        }
+      }
+    }
+  }
+  return null
+}
+
 function normalizeConnectionString(raw) {
   return raw
     .trim()
@@ -233,31 +304,256 @@ export async function handlePortalAction(body, dbUrl) {
         dbUrl,
         'SELECT * FROM public.kiosk_owners ORDER BY full_name ASC',
       )
-      return { status: 200, data: rows }
+      return { status: 200, data: rows.map(sanitizeOwner) }
     }
 
     case 'upsert_owner': {
       const o = body.owner || {}
+      const email = String(o.email || '').trim().toLowerCase()
+      const role = o.role || 'kiosk_owner'
+      const assignedDisplays = normalizeDisplayIds(o.assigned_displays)
+      if (role !== 'super_admin' && assignedDisplays.length > 0) {
+        const conflict = await findConflictingOwner(dbUrl, assignedDisplays, email)
+        if (conflict) {
+          return {
+            status: 409,
+            data: {
+              error: `Kiosk '${conflict.displayId}' is already owned by ${conflict.ownerName}. Unassign it first before assigning it to another owner.`,
+            },
+          }
+        }
+      }
+      const passwordHash =
+        typeof o.password === 'string' && o.password.trim()
+          ? hashPassword(o.password.trim())
+          : null
       const rows = await neonQuery(
         dbUrl,
-        `INSERT INTO public.kiosk_owners (email, full_name, department, role, assigned_displays, updated_at)
-         VALUES ($1, $2, $3, $4, $5::text[], now())
+        `INSERT INTO public.kiosk_owners (email, full_name, department, role, assigned_displays, password_hash, updated_at)
+         VALUES ($1, $2, $3, $4, $5::text[], $6, now())
          ON CONFLICT (email) DO UPDATE SET
            full_name = EXCLUDED.full_name,
            department = EXCLUDED.department,
            role = EXCLUDED.role,
            assigned_displays = EXCLUDED.assigned_displays,
+           password_hash = COALESCE(EXCLUDED.password_hash, public.kiosk_owners.password_hash),
            updated_at = now()
          RETURNING *`,
         [
-          o.email,
+          email,
           o.full_name,
           o.department || 'Campus Staff',
-          o.role || 'kiosk_owner',
-          Array.isArray(o.assigned_displays) ? o.assigned_displays : [],
+          role,
+          assignedDisplays,
+          passwordHash,
         ],
       )
-      return { status: 200, data: rows[0] }
+      return { status: 200, data: sanitizeOwner(rows[0]) }
+    }
+
+    case 'reassign_kiosk': {
+      const displayId = String(body.display_id || '').trim()
+      const newOwnerId = body.new_owner_id ? String(body.new_owner_id).trim() : ''
+      if (!displayId) {
+        return { status: 400, data: { error: 'Missing display_id' } }
+      }
+      await neonQuery(
+        dbUrl,
+        `UPDATE public.kiosk_owners
+         SET assigned_displays = array_remove(assigned_displays, $1),
+             updated_at = now()
+         WHERE role <> 'super_admin' AND $1 = ANY(assigned_displays)`,
+        [displayId],
+      )
+      if (newOwnerId) {
+        await neonQuery(
+          dbUrl,
+          `UPDATE public.kiosk_owners
+           SET assigned_displays = array_append(array_remove(assigned_displays, $1), $1),
+               requested_displays = array_remove(requested_displays, $1),
+               updated_at = now()
+           WHERE id = $2 AND role <> 'super_admin'`,
+          [displayId, newOwnerId],
+        )
+      }
+      const rows = await neonQuery(
+        dbUrl,
+        'SELECT * FROM public.kiosk_owners ORDER BY full_name ASC',
+      )
+      return { status: 200, data: rows.map(sanitizeOwner) }
+    }
+
+    case 'resolve_kiosk_request': {
+      const ownerId = String(body.owner_id || '').trim()
+      const actionType = body.action_type === 'decline' ? 'decline' : 'approve'
+      const singleDisplayId = body.display_id ? String(body.display_id).trim() : ''
+      if (!ownerId) {
+        return { status: 400, data: { error: 'Missing owner_id' } }
+      }
+      const found = await neonQuery(
+        dbUrl,
+        'SELECT * FROM public.kiosk_owners WHERE id = $1 LIMIT 1',
+        [ownerId],
+      )
+      if (found.length === 0) {
+        return { status: 404, data: { error: 'Staff account not found' } }
+      }
+      const owner = found[0]
+      const currentRequested = normalizeDisplayIds(owner.requested_displays)
+      const currentAssigned = normalizeDisplayIds(owner.assigned_displays)
+      const targets = singleDisplayId ? [singleDisplayId] : currentRequested
+
+      if (targets.length === 0) {
+        const allRows = await neonQuery(
+          dbUrl,
+          'SELECT * FROM public.kiosk_owners ORDER BY full_name ASC',
+        )
+        return { status: 200, data: allRows.map(sanitizeOwner) }
+      }
+
+      if (actionType === 'approve') {
+        const conflict = await findConflictingOwner(dbUrl, targets, owner.email)
+        if (conflict) {
+          return {
+            status: 409,
+            data: {
+              error: `Cannot approve '${conflict.displayId}' because it is already owned by ${conflict.ownerName}. Unassign it first.`,
+            },
+          }
+        }
+        const nextAssigned = Array.from(new Set([...currentAssigned, ...targets]))
+        const nextRequested = currentRequested.filter((id) => !targets.includes(id))
+        await neonQuery(
+          dbUrl,
+          `UPDATE public.kiosk_owners
+           SET assigned_displays = $1::text[],
+               requested_displays = $2::text[],
+               updated_at = now()
+           WHERE id = $3`,
+          [nextAssigned, nextRequested, ownerId],
+        )
+        for (const t of targets) {
+          await neonQuery(
+            dbUrl,
+            `UPDATE public.kiosk_owners
+             SET requested_displays = array_remove(requested_displays, $1),
+                 updated_at = now()
+             WHERE id <> $2 AND $1 = ANY(requested_displays)`,
+            [t, ownerId],
+          )
+        }
+      } else {
+        const nextRequested = currentRequested.filter((id) => !targets.includes(id))
+        await neonQuery(
+          dbUrl,
+          `UPDATE public.kiosk_owners
+           SET requested_displays = $1::text[],
+               updated_at = now()
+           WHERE id = $2`,
+          [nextRequested, ownerId],
+        )
+      }
+
+      const allRows = await neonQuery(
+        dbUrl,
+        'SELECT * FROM public.kiosk_owners ORDER BY full_name ASC',
+      )
+      return { status: 200, data: allRows.map(sanitizeOwner) }
+    }
+
+    case 'login': {
+      const normalizedEmail = String(body.email || '').trim().toLowerCase()
+      const password = String(body.password || '')
+      if (!normalizedEmail || !password) {
+        return {
+          status: 400,
+          data: { error: 'Please enter both your email address and password.' },
+        }
+      }
+      const rows = await neonQuery(
+        dbUrl,
+        'SELECT * FROM public.kiosk_owners WHERE lower(email) = $1 LIMIT 1',
+        [normalizedEmail],
+      )
+      if (rows.length === 0) {
+        return {
+          status: 401,
+          data: {
+            error:
+              'No account found for that email. Please sign up with your @northwestu.edu email first.',
+          },
+        }
+      }
+      const row = rows[0]
+      const ok = row.password_hash
+        ? verifyPassword(password, row.password_hash)
+        : password === (SEEDED_PASSWORDS[normalizedEmail] || 'Northwest2026!')
+      if (!ok) {
+        return {
+          status: 401,
+          data: { error: 'Invalid password for this account. Please try again.' },
+        }
+      }
+      return { status: 200, data: { user: sanitizeOwner(row) } }
+    }
+
+    case 'signup': {
+      const email = String(body.email || '').trim().toLowerCase()
+      const fullName = String(body.full_name || '').trim()
+      const department = String(body.department || '').trim() || 'Campus Staff'
+      const password = String(body.password || '')
+      const requestedDisplays = normalizeDisplayIds(body.requested_displays)
+
+      if (fullName.length < 2) {
+        return { status: 400, data: { error: 'Please enter your full name.' } }
+      }
+      if (!/^[^\s@]+@northwestu\.edu$/i.test(email)) {
+        return {
+          status: 400,
+          data: { error: 'Please sign up with your @northwestu.edu email address.' },
+        }
+      }
+      if (password.length < 8) {
+        return {
+          status: 400,
+          data: { error: 'Password must be at least 8 characters.' },
+        }
+      }
+
+      const conflict = await findConflictingOwner(dbUrl, requestedDisplays, email)
+      if (conflict) {
+        return {
+          status: 409,
+          data: {
+            error: `Kiosk '${conflict.displayId}' is already owned by ${conflict.ownerName}. Please choose an unassigned kiosk.`,
+          },
+        }
+      }
+
+      const existing = await neonQuery(
+        dbUrl,
+        'SELECT id FROM public.kiosk_owners WHERE lower(email) = $1 LIMIT 1',
+        [email],
+      )
+      if (existing.length > 0) {
+        return {
+          status: 409,
+          data: {
+            error:
+              'An account with this @northwestu.edu email already exists. Please sign in instead.',
+          },
+        }
+      }
+
+      const passwordHash = hashPassword(password)
+      const rows = await neonQuery(
+        dbUrl,
+        `INSERT INTO public.kiosk_owners (email, full_name, department, role, assigned_displays, requested_displays, password_hash)
+         VALUES ($1, $2, $3, 'kiosk_owner', '{}'::text[], $4::text[], $5)
+         RETURNING *`,
+        [email, fullName, department, requestedDisplays, passwordHash],
+      )
+      return { status: 200, data: { user: sanitizeOwner(rows[0]) } }
     }
 
     default:

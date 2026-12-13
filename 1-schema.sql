@@ -142,6 +142,8 @@ create table if not exists public.kiosk_owners (
   role              text not null default 'kiosk_owner'
                     check (role in ('super_admin', 'kiosk_owner')),
   assigned_displays text[] not null default '{}'::text[],
+  requested_displays text[] not null default '{}'::text[],
+  password_hash     text,
   created_at        timestamptz not null default now(),
   updated_at        timestamptz not null default now()
 );

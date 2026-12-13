@@ -12,7 +12,8 @@ type Props = {
 }
 
 export function KioskOwnersModal({ open, onClose, displays }: Props) {
-  const { user, owners, getDisplayOwner, reassignKiosk, upsertOwner } = useAuth()
+  const { user, owners, reassignKiosk, resolveOwnershipRequest, upsertOwner } =
+    useAuth()
   const isSuperAdmin = user?.role === 'super_admin'
 
   const [showAddForm, setShowAddForm] = useState(false)
@@ -22,19 +23,54 @@ export function KioskOwnersModal({ open, onClose, displays }: Props) {
   const [newPassword, setNewPassword] = useState('Northwest2026!')
   const [newRole, setNewRole] = useState<UserRole>('kiosk_owner')
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
+  const [errorNotice, setErrorNotice] = useState<string | null>(null)
 
   if (!open) return null
 
   const nonAdminOwners = owners.filter((o) => o.role === 'kiosk_owner')
+  const pendingRequesters = owners.filter(
+    (o) => (o.requested_displays?.length ?? 0) > 0,
+  )
+  const contributors = owners.filter(
+    (o) =>
+      o.role !== 'super_admin' &&
+      o.assigned_displays.length === 0 &&
+      (o.requested_displays?.length ?? 0) === 0,
+  )
 
   const handleReassign = async (displayId: string, newOwnerId: string) => {
+    setErrorNotice(null)
     await reassignKiosk(displayId, newOwnerId)
     const displayObj = displays.find((d) => d.id === displayId)
     const ownerObj = owners.find((o) => o.id === newOwnerId)
     setSavedNotice(
-      `Assigned "${displayObj?.name || displayId}" to ${ownerObj?.full_name || 'owner'}.`,
+      newOwnerId
+        ? `Assigned "${displayObj?.name || displayId}" to ${ownerObj?.full_name || 'owner'}.`
+        : `Unassigned "${displayObj?.name || displayId}" (now available for sign-up).`,
     )
     setTimeout(() => setSavedNotice(null), 3500)
+  }
+
+  const handleResolveRequest = async (
+    ownerId: string,
+    ownerName: string,
+    displayId: string,
+    actionType: 'approve' | 'decline',
+  ) => {
+    setErrorNotice(null)
+    const displayName =
+      displays.find((d) => d.id === displayId)?.name || displayId
+    const res = await resolveOwnershipRequest(ownerId, actionType, displayId)
+    if (!res.ok) {
+      setErrorNotice(res.error || 'Could not update ownership request.')
+      return
+    }
+    setSavedNotice(
+      actionType === 'approve'
+        ? `Approved "${displayName}" ownership for ${ownerName}.`
+        : `Declined "${displayName}" request from ${ownerName}.`,
+    )
+    setTimeout(() => setSavedNotice(null), 4000)
   }
 
   const handleCreateOwner = async (e: FormEvent) => {
@@ -97,6 +133,92 @@ export function KioskOwnersModal({ open, onClose, displays }: Props) {
           <div className="p-3 rounded-xl bg-nu-leaf/15 border border-nu-leaf/40 text-xs text-nu-leaf font-semibold flex items-center gap-2">
             <IconCheck size={14} />
             <span>{savedNotice}</span>
+          </div>
+        )}
+
+        {errorNotice && (
+          <div className="p-3 rounded-xl bg-nu-amber/15 border border-nu-amber/50 text-xs text-nu-tour font-semibold">
+            {errorNotice}
+          </div>
+        )}
+
+        {/* Pending Kiosk Ownership Requests (Super Admin Approval Queue) */}
+        {isSuperAdmin && pendingRequesters.length > 0 && (
+          <div className="p-4 rounded-2xl bg-nu-amber/[0.07] border border-nu-tour/40 space-y-3">
+            <div className="text-xs font-bold uppercase tracking-wider text-nu-tour">
+              Pending Kiosk Ownership Requests ({pendingRequesters.length})
+            </div>
+            <div className="space-y-2.5">
+              {pendingRequesters.map((reqOwner) =>
+                (reqOwner.requested_displays || []).map((reqDisplayId) => {
+                  const displayObj = displays.find((d) => d.id === reqDisplayId)
+                  const conflictingOwner = nonAdminOwners.find(
+                    (o) =>
+                      o.id !== reqOwner.id &&
+                      o.assigned_displays.includes(reqDisplayId),
+                  )
+                  return (
+                    <div
+                      key={`${reqOwner.id}-${reqDisplayId}`}
+                      className="p-3 rounded-xl bg-nu-midnight/80 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-nu-wisp">
+                          {reqOwner.full_name}{' '}
+                          <span className="text-nu-skylight font-normal">
+                            ({reqOwner.department} · {reqOwner.email})
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-nu-tour mt-0.5">
+                          Requested:{' '}
+                          <strong>{displayObj?.name || reqDisplayId}</strong>{' '}
+                          <span className="text-nu-skylight">
+                            ({displayObj?.location || reqDisplayId})
+                          </span>
+                        </div>
+                        {conflictingOwner && (
+                          <div className="text-[10px] text-nu-amber mt-0.5">
+                            Currently owned by {conflictingOwner.full_name} — unassign
+                            or decline to resolve.
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          disabled={Boolean(conflictingOwner)}
+                          onClick={() =>
+                            handleResolveRequest(
+                              reqOwner.id,
+                              reqOwner.full_name,
+                              reqDisplayId,
+                              'approve',
+                            )
+                          }
+                        >
+                          Approve Ownership
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            handleResolveRequest(
+                              reqOwner.id,
+                              reqOwner.full_name,
+                              reqDisplayId,
+                              'decline',
+                            )
+                          }
+                        >
+                          Decline
+                        </Button>
+                      </div>
+                    </div>
+                  )
+                }),
+              )}
+            </div>
           </div>
         )}
 
@@ -189,7 +311,9 @@ export function KioskOwnersModal({ open, onClose, displays }: Props) {
         {/* Table of 10 Kiosks and Their Assigned Owners */}
         <div className="space-y-2.5">
           {displays.map((d, index) => {
-            const currentOwner = getDisplayOwner(d.id)
+            const assignedOwner = nonAdminOwners.find((o) =>
+              o.assigned_displays.includes(d.id),
+            )
             const isMine =
               user?.role === 'super_admin' ||
               user?.assigned_displays.includes(d.id)
@@ -237,13 +361,16 @@ export function KioskOwnersModal({ open, onClose, displays }: Props) {
                   {isSuperAdmin ? (
                     <div>
                       <label className="block text-[10px] font-bold uppercase tracking-wider text-nu-skylight mb-1">
-                        Assigned Kiosk Owner
+                        Exclusive Kiosk Owner
                       </label>
                       <select
-                        value={currentOwner?.id || ''}
+                        value={assignedOwner?.id || ''}
                         onChange={(e) => handleReassign(d.id, e.target.value)}
                         className="w-full rounded-xl bg-nu-midnight/90 border border-white/20 px-3 py-2 text-xs text-nu-wisp focus:outline-none focus:border-nu-tour"
                       >
+                        <option value="">
+                          — Unassigned (Available for Sign-Up) —
+                        </option>
                         {nonAdminOwners.map((o) => (
                           <option key={o.id} value={o.id}>
                             {o.full_name} ({o.department})
@@ -257,10 +384,12 @@ export function KioskOwnersModal({ open, onClose, displays }: Props) {
                         Kiosk Owner
                       </div>
                       <div className="text-xs font-semibold text-nu-wisp">
-                        {currentOwner?.full_name || 'Campus Communications'}
+                        {assignedOwner?.full_name || 'Unassigned (Super Admin)'}
                       </div>
                       <div className="text-[11px] text-nu-skylight">
-                        {currentOwner?.department} · {currentOwner?.email}
+                        {assignedOwner
+                          ? `${assignedOwner.department} · ${assignedOwner.email}`
+                          : 'Managed by Campus Communications & IT'}
                       </div>
                     </div>
                   )}
@@ -270,11 +399,39 @@ export function KioskOwnersModal({ open, onClose, displays }: Props) {
           })}
         </div>
 
+        {contributors.length > 0 && (
+          <div className="space-y-2.5 pt-2 border-t border-white/10">
+            <div className="text-xs font-bold uppercase tracking-wider text-nu-tour">
+              Staff Contributors (No Kiosk Assigned Yet · {contributors.length})
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {contributors.map((c) => (
+                <div
+                  key={c.id}
+                  className="p-3 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-nu-wisp truncate">
+                      {c.full_name}
+                    </div>
+                    <div className="text-[11px] text-nu-skylight truncate">
+                      {c.department} · {c.email}
+                    </div>
+                  </div>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-nu-amber/15 text-nu-tour border border-nu-amber/30 shrink-0">
+                    Contributor
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="flex items-center justify-between pt-4 border-t border-white/10">
           <span className="text-xs text-nu-skylight">
             {isSuperAdmin
               ? 'Super Admin Mode: Changes to kiosk ownership take effect immediately.'
-              : 'Need ownership of another kiosk? Contact Hannah Vance (admin@northwestu.edu).'}
+              : 'Need ownership of another kiosk? Contact Campus IT Admin (admin@northwestu.edu).'}
           </span>
           <Button size="sm" variant="primary" onClick={onClose}>
             Done

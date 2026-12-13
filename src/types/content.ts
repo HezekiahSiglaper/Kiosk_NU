@@ -72,19 +72,20 @@ export type CampusDisplayOption = {
   name: string
   location: string
   orientation: string
+  notes?: string
 }
 
 export const DEFAULT_CAMPUS_DISPLAYS: CampusDisplayOption[] = [
-  { id: 'nu-display', name: 'Main NU Display', location: 'Campus Entrance', orientation: 'Portrait 1080×1920' },
-  { id: 'pecota', name: 'Pecota Student Center', location: 'Pecota Student Center', orientation: 'Portrait 1080×1920' },
-  { id: 'chapel-display', name: 'Chapel Display', location: 'Butterfield Chapel', orientation: 'Portrait 1080×1920' },
-  { id: 'feehall', name: 'Fee Hall Display', location: 'Fee Hall Lobby', orientation: 'Portrait 1080×1920' },
-  { id: 'hsc1', name: 'HSC Display 1', location: 'Health & Sciences Center', orientation: 'Portrait 1080×1920' },
-  { id: 'hsc2', name: 'HSC Display 2', location: 'Health & Sciences Center', orientation: 'Portrait 1080×1920' },
-  { id: '6710', name: '6710 PA Display', location: '6710 Building', orientation: 'Portrait 1080×1920' },
-  { id: 'barton-downstairs', name: 'Barton Downstairs', location: 'Barton Hall', orientation: 'Upstairs (2nd floor)' },
-  { id: 'barton-left-arrow', name: 'Barton Left Arrow', location: 'Barton Hall', orientation: 'Left arrow' },
-  { id: 'barton-right-arrow', name: 'Barton Right Arrow', location: 'Barton Hall', orientation: 'Right arrow' },
+  { id: 'nu-display', name: 'Main NU Display', location: 'Campus Entrance', orientation: 'Portrait 1080×1920', notes: 'Hero screen at campus main entrance' },
+  { id: 'pecota', name: 'Pecota Student Center', location: 'Pecota Student Center', orientation: 'Portrait 1080×1920', notes: 'Lobby near SwoopShop & student lounge' },
+  { id: 'chapel-display', name: 'Chapel Display', location: 'Butterfield Chapel', orientation: 'Portrait 1080×1920', notes: 'Chapel entrance & ministry schedules' },
+  { id: 'feehall', name: 'Fee Hall Display', location: 'Fee Hall Lobby', orientation: 'Portrait 1080×1920', notes: 'College of Business lobby kiosk' },
+  { id: 'hsc1', name: 'HSC Display 1', location: 'Health & Sciences Center', orientation: 'Portrait 1080×1920', notes: 'Primary screen in Health & Sciences Center' },
+  { id: 'hsc2', name: 'HSC Display 2', location: 'Health & Sciences Center', orientation: 'Portrait 1080×1920', notes: 'Secondary screen in Health & Sciences Center' },
+  { id: '6710', name: '6710 PA Display', location: '6710 Building', orientation: 'Portrait 1080×1920', notes: 'School of PA Medicine building screen' },
+  { id: 'barton-downstairs', name: 'Barton Downstairs', location: 'Barton Hall', orientation: 'Upstairs (2nd floor)', notes: '1st floor lobby directing visitors upstairs' },
+  { id: 'barton-left-arrow', name: 'Barton Left Arrow', location: 'Barton Hall', orientation: 'Left arrow', notes: '2nd floor lobby pointing to Admissions (left)' },
+  { id: 'barton-right-arrow', name: 'Barton Right Arrow', location: 'Barton Hall', orientation: 'Right arrow', notes: '2nd floor lobby pointing to Admissions (right)' },
 ]
 
 /** Helper to generate sample 1080x1920 SVG poster data URLs for realistic seed previews */
@@ -143,7 +144,7 @@ export const INITIAL_SEED_CONTENT: KioskContentItem[] = [
     end_date: '2026-11-05',
     duration_seconds: 15,
     status: 'published',
-    author_name: 'Pastor Marcus Sterling · Campus Ministries',
+    author_name: 'Campus Ministries',
     created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
     updated_at: new Date(Date.now() - 86400000 * 2).toISOString(),
   },
@@ -173,7 +174,7 @@ export const INITIAL_SEED_CONTENT: KioskContentItem[] = [
     end_date: '2026-11-15',
     duration_seconds: 12,
     status: 'published',
-    author_name: 'Sarah Jenkins · Student Life & SwoopShop',
+    author_name: 'Student Life & SwoopShop',
     created_at: new Date(Date.now() - 86400000).toISOString(),
     updated_at: new Date(Date.now() - 86400000).toISOString(),
   },
@@ -203,7 +204,7 @@ export const INITIAL_SEED_CONTENT: KioskContentItem[] = [
     end_date: '2026-11-10',
     duration_seconds: 15,
     status: 'pending_review',
-    author_name: 'Dr. Elena Rostova · Buntain College of Nursing',
+    author_name: 'Buntain College of Nursing',
     created_at: new Date(Date.now() - 3600000 * 5).toISOString(),
     updated_at: new Date(Date.now() - 3600000 * 5).toISOString(),
   },
